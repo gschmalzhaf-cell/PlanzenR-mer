@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil.compose.AsyncImage
@@ -69,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import com.roemerplant.app.ui.components.EditableField
 import com.roemerplant.app.ui.components.GrowingPlantLoader
+import com.roemerplant.app.ui.components.HealthStatusSelector
 import com.roemerplant.app.ui.components.SectionCard
 import com.roemerplant.app.ui.components.StatusBadge
 import com.roemerplant.app.util.DateFormats
@@ -134,6 +137,113 @@ fun PlantDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    if (state.additionalDetectedPlants.isNotEmpty()) {
+        val selectedCount = state.additionalDetectedPlants.count { it.included }
+        AlertDialog(
+            onDismissRequest = { if (!state.isApplyingAdditional) viewModel.dismissAdditionalPlants() },
+            title = {
+                Text(
+                    "Weitere Pflanzen erkannt",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Auf dem Foto wurden weitere Pflanzen erkannt. Möchtest du sie ebenfalls mit ihrem zugeschnittenen Foto übernehmen?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    state.additionalDetectedPlants.forEach { item ->
+                        Surface(
+                            onClick = { viewModel.toggleAdditionalPlant(item.index) },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (item.included) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                ) {
+                                    if (item.croppedPhotoUri != null) {
+                                        AsyncImage(
+                                            model = item.croppedPhotoUri,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Filled.Eco,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        item.matchedPlantName
+                                            ?: item.analysis.commonName.ifBlank { item.analysis.species.ifBlank { "Pflanze #${item.index}" } },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (item.matchedPlantId > 0L) "Aktualisieren · ${item.analysis.health.status}"
+                                        else "Neu anlegen · ${item.analysis.health.status}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Checkbox(
+                                    checked = item.included,
+                                    onCheckedChange = { viewModel.toggleAdditionalPlant(item.index) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::applyAdditionalPlants,
+                    enabled = !state.isApplyingAdditional && selectedCount > 0
+                ) {
+                    Text(if (selectedCount == 1) "1 übernehmen" else "$selectedCount übernehmen")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissAdditionalPlants,
+                    enabled = !state.isApplyingAdditional
+                ) {
+                    Text("Überspringen")
                 }
             }
         )
@@ -906,6 +1016,10 @@ private fun EditSections(
             EditableField("Substrat", plant.careSoil) { v -> viewModel.updatePlant { it.copy(careSoil = v, updatedAt = System.currentTimeMillis()) } }
         }
         SectionCard("Gesundheit") {
+            HealthStatusSelector(
+                selectedStatus = plant.healthStatus,
+                onSelect = { v -> viewModel.updatePlant { it.copy(healthStatus = v, updatedAt = System.currentTimeMillis()) } }
+            )
             EditableField("Status", plant.healthStatus) { v -> viewModel.updatePlant { it.copy(healthStatus = v, updatedAt = System.currentTimeMillis()) } }
             EditableField("Analyse", plant.healthAnalysis, minLines = 3) { v -> viewModel.updatePlant { it.copy(healthAnalysis = v, updatedAt = System.currentTimeMillis()) } }
             EditableField("Anweisungen (eine pro Zeile)", plant.healthInstructions, minLines = 3) { v -> viewModel.updatePlant { it.copy(healthInstructions = v, updatedAt = System.currentTimeMillis()) } }

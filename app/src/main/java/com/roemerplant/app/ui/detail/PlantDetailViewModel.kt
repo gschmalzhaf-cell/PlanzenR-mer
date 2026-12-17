@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.roemerplant.app.data.PlantRepository
 import com.roemerplant.app.data.ai.PlantAiRepository
+import com.roemerplant.app.data.ai.PlantAnalysis
+import com.roemerplant.app.data.ai.resolveMatchedPlantId
 import com.roemerplant.app.data.model.Plant
 import com.roemerplant.app.data.settings.SettingsRepository
 import com.roemerplant.app.util.ImageHandler
@@ -12,10 +14,20 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class AdditionalDetectedPlant(
+    val index: Int,
+    val included: Boolean = true,
+    val analysis: PlantAnalysis,
+    val croppedPhotoUri: String?,
+    val matchedPlantId: Long = 0L,
+    val matchedPlantName: String? = null
+)
 
 data class PlantDetailUiState(
     val plant: Plant? = null,
@@ -24,6 +36,8 @@ data class PlantDetailUiState(
     val advisorQuestion: String = "",
     val advisorAnswer: String? = null,
     val isAskingAdvisor: Boolean = false,
+    val additionalDetectedPlants: List<AdditionalDetectedPlant> = emptyList(),
+    val isApplyingAdditional: Boolean = false,
     val error: String? = null
 )
 
@@ -108,24 +122,133 @@ class PlantDetailViewModel @Inject constructor(
         }
     }
 
+    fun toggleAdditionalPlant(index: Int) {
+        _state.value = _state.value.copy(
+            additionalDetectedPlants = _state.value.additionalDetectedPlants.map { item ->
+                if (item.index == index) item.copy(included = !item.included) else item
+            }
+        )
+    }
+
+    fun dismissAdditionalPlants() {
+        _state.value = _state.value.copy(additionalDetectedPlants = emptyList())
+    }
+
+    fun applyAdditionalPlants() {
+        val selected = _state.value.additionalDetectedPlants.filter { it.included }
+        if (selected.isEmpty()) {
+            dismissAdditionalPlants()
+            return
+        }
+        _state.value = _state.value.copy(isApplyingAdditional = true)
+        viewModelScope.launch {
+            val existingById = repository.observeAll().first().associateBy { it.id }
+            for (item in selected) {
+                val existing = existingById[item.matchedPlantId]
+                if (existing != null) {
+                    repository.save(
+                        repository.applyAnalysis(
+                            plant = existing,
+                            analysis = item.analysis,
+                            photoUri = item.croppedPhotoUri
+                        )
+                    )
+                } else {
+                    val analysis = item.analysis
+                    repository.save(
+                        Plant(
+                            name = analysis.commonName.ifBlank { analysis.species.ifBlank { "Pflanze #${item.index}" } },
+                            species = analysis.species,
+                            family = analysis.family,
+                            photoUri = item.croppedPhotoUri,
+                            description = analysis.description,
+                            careLight = analysis.care.light,
+                            careWater = analysis.care.water,
+                            careHumidity = analysis.care.humidity,
+                            careTemperature = analysis.care.temperature,
+                            careFertilizer = analysis.care.fertilizer,
+                            careSoil = analysis.care.soil,
+                            healthStatus = analysis.health.status,
+                            healthAnalysis = analysis.health.analysis,
+                            healthInstructions = analysis.health.instructions.joinToString("\n"),
+                            lastAnalyzedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            _state.value = _state.value.copy(
+                additionalDetectedPlants = emptyList(),
+                isApplyingAdditional = false
+            )
+        }
+    }
+
     fun analyzeHealth() {
         val plant = _state.value.plant ?: return
         val photoUri = plant.photoUri ?: return
         _state.value = _state.value.copy(isAnalyzing = true, error = null)
         viewModelScope.launch {
-            val base64 = imageHandler.toBase64Jpeg(Uri.parse(photoUri))
+            val sourceUri = Uri.parse(photoUri)
+            val base64 = imageHandler.toBase64Jpeg(sourceUri)
             if (base64 == null) {
                 _state.value = _state.value.copy(isAnalyzing = false, error = "Foto konnte nicht gelesen werden.")
                 return@launch
             }
-            aiRepository.analyzePlant(base64, "Pflanze laut Datenbank: ${plant.species.ifBlank { plant.name }}")
-                .onSuccess { analysis ->
-                    updatePlant { current -> repository.applyAnalysis(current, analysis) }
-                    _state.value = _state.value.copy(isAnalyzing = false)
+            val existing = repository.observeAll().first()
+            val hint = "Aktuelle Pflanze (ID ${plant.id}): ${plant.species.ifBlank { plant.name }}"
+            aiRepository.analyzePlants(
+                base64Jpeg = base64,
+                existingPlants = existing,
+                userHint = hint
+            ).onSuccess { multi ->
+                val detected = multi.plants
+                if (detected.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        isAnalyzing = false,
+                        error = "Keine Pflanze auf dem Foto erkannt."
+                    )
+                    return@onSuccess
                 }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(isAnalyzing = false, error = error.message)
+
+                val primaryIdx = detected.indexOfFirst { it.matchedPlantId == plant.id }
+                    .takeIf { it >= 0 }
+                    ?: detected.indexOfFirst { resolveMatchedPlantId(it, listOf(plant)) == plant.id }
+                        .takeIf { it >= 0 }
+                    ?: 0
+
+                val primary = detected[primaryIdx]
+                val primaryCropped = imageHandler.cropAndSave(sourceUri, primary.boundingBox)
+                val updatedPrimary = repository.applyAnalysis(
+                    plant = plant,
+                    analysis = primary,
+                    photoUri = primaryCropped
+                )
+                repository.save(updatedPrimary)
+
+                val claimedIds = mutableSetOf(plant.id)
+                val others = detected.mapIndexedNotNull { idx, analysis ->
+                    if (idx == primaryIdx) return@mapIndexedNotNull null
+                    val cropped = imageHandler.cropAndSave(sourceUri, analysis.boundingBox) ?: photoUri
+                    val matchedId = resolveMatchedPlantId(analysis, existing, claimedIds)
+                    if (matchedId > 0L) claimedIds.add(matchedId)
+                    val matchedName = existing.firstOrNull { it.id == matchedId }?.name
+                    AdditionalDetectedPlant(
+                        index = idx + 1,
+                        included = true,
+                        analysis = analysis,
+                        croppedPhotoUri = cropped,
+                        matchedPlantId = matchedId,
+                        matchedPlantName = matchedName
+                    )
                 }
+
+                _state.value = _state.value.copy(
+                    isAnalyzing = false,
+                    additionalDetectedPlants = others
+                )
+            }.onFailure { error ->
+                _state.value = _state.value.copy(isAnalyzing = false, error = error.message)
+            }
         }
     }
 }

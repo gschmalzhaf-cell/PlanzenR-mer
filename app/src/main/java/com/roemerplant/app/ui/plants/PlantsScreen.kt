@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +75,7 @@ import coil.compose.AsyncImage
 import com.roemerplant.app.data.model.Plant
 import com.roemerplant.app.ui.components.LeafPattern
 import com.roemerplant.app.ui.components.WashiTape
+import com.roemerplant.app.ui.components.healthStatusStyle
 import com.roemerplant.app.util.DateFormats
 import com.roemerplant.app.util.PlantIntelligence
 import com.roemerplant.app.util.SmartTip
@@ -84,6 +85,7 @@ fun PlantsScreen(
     onAddPlant: () -> Unit,
     onOpenPlant: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onUpdatePlants: () -> Unit = onAddPlant,
     onOpenCollection: () -> Unit = {},
     onOpenTips: () -> Unit = {},
     collectionOnly: Boolean = false,
@@ -154,7 +156,7 @@ fun PlantsScreen(
                 item(key = "quickactions") {
                     QuickActionRow(
                         onCamera = onAddPlant,
-                        onIdentify = onAddPlant,
+                        onUpdate = onUpdatePlants,
                         onTips = onOpenTips
                     )
                 }
@@ -440,15 +442,15 @@ private fun LeafSearchBar(
 @Composable
 private fun QuickActionRow(
     onCamera: () -> Unit,
-    onIdentify: () -> Unit,
+    onUpdate: () -> Unit,
     onTips: () -> Unit
 ) {
     val actions = listOf(
         Triple(Icons.Filled.PhotoCamera, "Erfassen", MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.primary),
-        Triple(Icons.Filled.TravelExplore, "Bestimmen", MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) to MaterialTheme.colorScheme.tertiary),
+        Triple(Icons.Filled.Sync, "Aktualisieren", MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) to MaterialTheme.colorScheme.tertiary),
         Triple(Icons.Filled.Spa, "Pflegetipps", MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) to MaterialTheme.colorScheme.primary)
     )
-    val handlers = listOf(onCamera, onIdentify, onTips)
+    val handlers = listOf(onCamera, onUpdate, onTips)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -639,9 +641,12 @@ private fun PlantCarouselCard(
                         }
                     }
                 }
+                val statusText = plant.healthStatus.ifBlank { "Munter & vital" }
+                val statusStyle = healthStatusStyle(plant.healthStatus)
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, statusStyle.content.copy(alpha = 0.35f)),
                     modifier = Modifier.padding(10.dp)
                 ) {
                     Row(
@@ -650,16 +655,16 @@ private fun PlantCarouselCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            Icons.Filled.Eco,
+                            statusStyle.icon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = statusStyle.content,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            plant.healthStatus.ifBlank { "Munter & vital" },
+                            statusText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = statusStyle.content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

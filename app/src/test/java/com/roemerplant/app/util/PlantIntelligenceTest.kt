@@ -30,15 +30,20 @@ class PlantIntelligenceTest {
     }
 
     @Test
-    fun `detects plants needing attention`() {
+    fun `detects plants needing attention and prioritizes severe statuses`() {
         val healthy = Plant(id = 1, name = "Monstera", healthStatus = "gesund")
         val stressed = Plant(id = 2, name = "Calathea", healthStatus = "leicht gestresst")
-        val sick = Plant(id = 3, name = "Ficus", healthStatus = "Schädlingsbefall")
+        val pests = Plant(id = 3, name = "Ficus", healthStatus = "Schädlingsbefall")
+        val sick = Plant(id = 4, name = "Aloe", healthStatus = "krank")
 
         assertFalse(PlantIntelligence.needsAttention(healthy))
         assertTrue(PlantIntelligence.needsAttention(stressed))
+        assertTrue(PlantIntelligence.needsAttention(pests))
         assertTrue(PlantIntelligence.needsAttention(sick))
-        assertEquals(listOf(stressed, sick), PlantIntelligence.plantsNeedingAttention(listOf(healthy, stressed, sick)))
+        assertEquals(
+            listOf(pests, sick, stressed),
+            PlantIntelligence.plantsNeedingAttention(listOf(healthy, stressed, pests, sick))
+        )
     }
 
     @Test

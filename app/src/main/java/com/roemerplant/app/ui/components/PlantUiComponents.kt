@@ -71,32 +71,58 @@ fun EditableField(
     )
 }
 
+val HEALTH_STATUS_OPTIONS = listOf(
+    "gesund",
+    "leicht gestresst",
+    "krank",
+    "Schädlingsbefall",
+    "unbekannt"
+)
+
+data class HealthStatusStyle(
+    val container: Color,
+    val content: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+)
+
+@Composable
+fun healthStatusStyle(status: String): HealthStatusStyle {
+    val lower = status.lowercase()
+    return when {
+        listOf("krank", "schädlingsbefall", "schädlings", "pilz", "kritisch").any { lower.contains(it) } ->
+            HealthStatusStyle(
+                container = MaterialTheme.colorScheme.errorContainer,
+                content = MaterialTheme.colorScheme.onErrorContainer,
+                icon = Icons.Filled.BugReport
+            )
+        lower.contains("gestresst") || lower.contains("stress") || lower.contains("schwach") ->
+            HealthStatusStyle(
+                container = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
+                content = MaterialTheme.colorScheme.tertiary,
+                icon = Icons.Filled.Eco
+            )
+        lower.contains("unbekannt") ->
+            HealthStatusStyle(
+                container = MaterialTheme.colorScheme.surfaceContainerHigh,
+                content = MaterialTheme.colorScheme.onSurfaceVariant,
+                icon = Icons.Filled.Eco
+            )
+        else ->
+            HealthStatusStyle(
+                container = MaterialTheme.colorScheme.primaryContainer,
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                icon = Icons.Filled.Eco
+            )
+    }
+}
+
 @Composable
 fun StatusBadge(status: String, modifier: Modifier = Modifier) {
     if (status.isBlank()) return
-    val lower = status.lowercase()
-    val (container, content, icon) = when {
-        listOf("krank", "schädlingsbefall", "schädlings", "pilz").any { lower.contains(it) } ->
-            Triple(
-                MaterialTheme.colorScheme.errorContainer,
-                MaterialTheme.colorScheme.onErrorContainer,
-                Icons.Filled.BugReport
-            )
-        lower.contains("gestresst") || lower.contains("stress") ->
-            Triple(
-                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f),
-                MaterialTheme.colorScheme.tertiary,
-                Icons.Filled.Eco
-            )
-        else -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-            Icons.Filled.Eco
-        )
-    }
+    val style = healthStatusStyle(status)
     Surface(
-        color = container,
-        contentColor = content,
+        color = style.container,
+        contentColor = style.content,
         shape = RoundedCornerShape(50),
         modifier = modifier
     ) {
@@ -105,8 +131,47 @@ fun StatusBadge(status: String, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            Icon(style.icon, contentDescription = null, modifier = Modifier.size(14.dp))
             Text(status, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun HealthStatusSelector(
+    selectedStatus: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HEALTH_STATUS_OPTIONS.forEach { option ->
+            val selected = selectedStatus.equals(option, ignoreCase = true)
+            val style = healthStatusStyle(option)
+            Surface(
+                onClick = { onSelect(option) },
+                color = if (selected) style.container else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = if (selected) style.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = RoundedCornerShape(50),
+                border = androidx.compose.foundation.BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) style.content.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(style.icon, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Text(option, style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }

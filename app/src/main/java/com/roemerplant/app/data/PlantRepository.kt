@@ -23,19 +23,25 @@ class PlantRepository @Inject constructor(
 
     suspend fun delete(plant: Plant) = plantDao.delete(plant)
 
-    fun applyAnalysis(plant: Plant, analysis: PlantAnalysis): Plant = plant.copy(
+    fun applyAnalysis(
+        plant: Plant,
+        analysis: PlantAnalysis,
+        photoUri: String? = null
+    ): Plant = plant.copy(
+        photoUri = photoUri ?: plant.photoUri,
         species = listOf(analysis.species, analysis.commonName)
             .filter { it.isNotBlank() }
-            .joinToString(" — "),
+            .joinToString(" — ")
+            .ifBlank { plant.species },
         family = if (plant.family.isBlank()) analysis.family else plant.family,
-        description = analysis.description,
-        careLight = analysis.care.light,
-        careWater = analysis.care.water,
-        careHumidity = analysis.care.humidity,
-        careTemperature = analysis.care.temperature,
-        careFertilizer = analysis.care.fertilizer,
-        careSoil = analysis.care.soil,
-        healthStatus = analysis.health.status,
+        description = analysis.description.ifBlank { plant.description },
+        careLight = analysis.care.light.ifBlank { plant.careLight },
+        careWater = analysis.care.water.ifBlank { plant.careWater },
+        careHumidity = analysis.care.humidity.ifBlank { plant.careHumidity },
+        careTemperature = analysis.care.temperature.ifBlank { plant.careTemperature },
+        careFertilizer = analysis.care.fertilizer.ifBlank { plant.careFertilizer },
+        careSoil = analysis.care.soil.ifBlank { plant.careSoil },
+        healthStatus = analysis.health.status.ifBlank { plant.healthStatus },
         healthAnalysis = analysis.health.analysis,
         healthInstructions = analysis.health.instructions.joinToString("\n"),
         lastAnalyzedAt = System.currentTimeMillis(),

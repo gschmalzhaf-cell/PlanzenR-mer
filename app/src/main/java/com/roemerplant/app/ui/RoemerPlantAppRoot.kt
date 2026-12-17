@@ -49,10 +49,14 @@ object Routes {
     const val PLANTS = "plants"
     const val HERBARIUM = "herbarium"
     const val ADD = "add"
+    const val ADD_ROUTE = "add?mode={mode}"
+    const val MODE_CAPTURE = "capture"
+    const val MODE_UPDATE = "update"
     const val SETTINGS = "settings"
     const val TIPS = "tips"
     const val PLANT_DETAIL = "plant/{plantId}"
 
+    fun add(mode: String = MODE_CAPTURE) = "add?mode=$mode"
     fun plantDetail(plantId: Long) = "plant/$plantId"
 }
 
@@ -66,12 +70,12 @@ private data class BottomNavItem(
 private val bottomNavItems = listOf(
     BottomNavItem(Routes.PLANTS, "Garten", Icons.Filled.Eco),
     BottomNavItem(Routes.HERBARIUM, "Herbarium", Icons.Filled.LocalFlorist),
-    BottomNavItem(Routes.ADD, "Kamera", Icons.Filled.PhotoCamera, center = true),
+    BottomNavItem(Routes.ADD_ROUTE, "Kamera", Icons.Filled.PhotoCamera, center = true),
     BottomNavItem(Routes.TIPS, "Pflegetipps", Icons.Filled.Spa),
     BottomNavItem(Routes.SETTINGS, "Profil", Icons.Filled.Person)
 )
 
-private val topLevelRoutes = setOf(Routes.PLANTS, Routes.HERBARIUM, Routes.ADD, Routes.TIPS, Routes.SETTINGS)
+private val topLevelRoutes = setOf(Routes.PLANTS, Routes.HERBARIUM, Routes.ADD, Routes.ADD_ROUTE, Routes.TIPS, Routes.SETTINGS)
 
 @Composable
 fun RoemerPlantAppRoot(mainViewModel: MainViewModel = hiltViewModel()) {
@@ -87,11 +91,12 @@ fun RoemerPlantAppRoot(mainViewModel: MainViewModel = hiltViewModel()) {
                     BottomNavBar(
                         currentRoute = currentRoute,
                         onNavigate = { route ->
+                            val target = if (route == Routes.ADD_ROUTE) Routes.add(Routes.MODE_CAPTURE) else route
                             if (currentRoute != route) {
-                                navController.navigate(route) {
+                                navController.navigate(target) {
                                     popUpTo(Routes.PLANTS) { saveState = true }
                                     launchSingleTop = true
-                                    restoreState = (route != Routes.ADD)
+                                    restoreState = (route != Routes.ADD_ROUTE)
                                 }
                             }
                         }
@@ -106,7 +111,8 @@ fun RoemerPlantAppRoot(mainViewModel: MainViewModel = hiltViewModel()) {
             ) {
                 composable(Routes.PLANTS) {
                     PlantsScreen(
-                        onAddPlant = { navController.navigate(Routes.ADD) },
+                        onAddPlant = { navController.navigate(Routes.add(Routes.MODE_CAPTURE)) },
+                        onUpdatePlants = { navController.navigate(Routes.add(Routes.MODE_UPDATE)) },
                         onOpenPlant = { id -> navController.navigate(Routes.plantDetail(id)) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenCollection = {
@@ -127,17 +133,33 @@ fun RoemerPlantAppRoot(mainViewModel: MainViewModel = hiltViewModel()) {
                 }
                 composable(Routes.HERBARIUM) {
                     PlantsScreen(
-                        onAddPlant = { navController.navigate(Routes.ADD) },
+                        onAddPlant = { navController.navigate(Routes.add(Routes.MODE_CAPTURE)) },
+                        onUpdatePlants = { navController.navigate(Routes.add(Routes.MODE_UPDATE)) },
                         onOpenPlant = { id -> navController.navigate(Routes.plantDetail(id)) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         collectionOnly = true
                     )
                 }
-                composable(Routes.ADD) {
+                composable(
+                    route = Routes.ADD_ROUTE,
+                    arguments = listOf(
+                        navArgument("mode") {
+                            type = NavType.StringType
+                            defaultValue = Routes.MODE_CAPTURE
+                        }
+                    )
+                ) {
                     AddPlantScreen(
-                        onSaved = { id ->
+                        onSaved = { ids ->
                             navController.popBackStack()
-                            navController.navigate(Routes.plantDetail(id))
+                            if (ids.size == 1) {
+                                navController.navigate(Routes.plantDetail(ids.first()))
+                            } else if (ids.size > 1) {
+                                navController.navigate(Routes.HERBARIUM) {
+                                    popUpTo(Routes.PLANTS) { saveState = true }
+                                    launchSingleTop = true
+                                }
+                            }
                         },
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) }

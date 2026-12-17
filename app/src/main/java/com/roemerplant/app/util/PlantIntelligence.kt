@@ -39,8 +39,17 @@ object PlantIntelligence {
             .any { status.contains(it) }
     }
 
+    private fun attentionSeverity(plant: Plant): Int {
+        val status = plant.healthStatus.lowercase()
+        return when {
+            listOf("krank", "schädling", "pilz", "kritisch").any { status.contains(it) } -> 0
+            listOf("gestresst", "stress", "schwach").any { status.contains(it) } -> 1
+            else -> 2
+        }
+    }
+
     fun plantsNeedingAttention(plants: List<Plant>): List<Plant> =
-        plants.filter(::needsAttention)
+        plants.filter(::needsAttention).sortedBy(::attentionSeverity)
 
     fun waterLevel(text: String): String {
         val lower = text.lowercase()
