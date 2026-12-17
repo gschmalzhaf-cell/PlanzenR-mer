@@ -48,6 +48,9 @@ data class DetectedPlantDraft(
     val boundingBox: PlantBoundingBox?,
     val positionLabel: String,
     val targetPlantId: Long = 0L,
+    val updatePhoto: Boolean = true,
+    val existingPhotoUri: String? = null,
+    val photoQualityReason: String = "",
     val rawAnalysis: PlantAnalysis
 )
 
@@ -141,13 +144,46 @@ class AddPlantViewModel @Inject constructor(
         )
     }
 
+    fun toggleDraftUpdatePhoto(index: Int) {
+        updateDraft(index) { it.copy(updatePhoto = !it.updatePhoto) }
+    }
+
     fun setDraftTargetPlant(index: Int, targetPlantId: Long) {
+        if (targetPlantId == 0L) {
+            updateDraft(index) { draft ->
+                draft.copy(
+                    targetPlantId = 0L,
+                    name = draft.rawAnalysis.commonName.ifBlank { draft.rawAnalysis.species },
+                    updatePhoto = true,
+                    existingPhotoUri = null,
+                    photoQualityReason = ""
+                )
+            }
+            return
+        }
         val matched = _state.value.existingPlants.firstOrNull { it.id == targetPlantId }
+        val croppedUri = _state.value.detectedDrafts.firstOrNull { it.index == index }?.croppedPhotoUri
         updateDraft(index) { draft ->
             draft.copy(
                 targetPlantId = targetPlantId,
-                name = if (matched != null) matched.name else draft.rawAnalysis.commonName.ifBlank { draft.rawAnalysis.species }
+                name = matched?.name ?: draft.rawAnalysis.commonName.ifBlank { draft.rawAnalysis.species },
+                existingPhotoUri = matched?.photoUri,
+                photoQualityReason = ""
             )
+        }
+        viewModelScope.launch {
+            val comparison = imageHandler.comparePhotoQuality(matched?.photoUri, croppedUri)
+            updateDraft(index) { draft ->
+                if (draft.targetPlantId == targetPlantId) {
+                    draft.copy(
+                        updatePhoto = comparison.shouldReplace,
+                        existingPhotoUri = matched?.photoUri,
+                        photoQualityReason = comparison.reason
+                    )
+                } else {
+                    draft
+                }
+            }
         }
     }
 
@@ -188,7 +224,10 @@ class AddPlantViewModel @Inject constructor(
                 }
 
                 val latest = _state.value
-                if (latest.mode == AddPlantMode.CAPTURE && detected.size == 1) {
+                val singleUnmatchedCapture = latest.mode == AddPlantMode.CAPTURE &&
+                    detected.size == 1 &&
+                    resolveMatchedPlantId(detected.first(), existing) == 0L
+                if (singleUnmatchedCapture) {
                     val analysis = detected.first()
                     val cropped = imageHandler.cropAndSave(sourceUri, analysis.boundingBox) ?: sourceUriString
                     _state.value = latest.copy(
@@ -213,15 +252,12 @@ class AddPlantViewModel @Inject constructor(
                     val claimedIds = mutableSetOf<Long>()
                     val drafts = detected.mapIndexed { idx, analysis ->
                         val cropped = imageHandler.cropAndSave(sourceUri, analysis.boundingBox) ?: sourceUriString
-                        val matchedId = if (latest.mode == AddPlantMode.UPDATE) {
-                            resolveMatchedPlantId(analysis, existing, claimedIds)
-                        } else if (analysis.matchedPlantId > 0L) {
-                            resolveMatchedPlantId(analysis, existing, claimedIds)
-                        } else {
-                            0L
-                        }
+                        val matchedId = resolveMatchedPlantId(analysis, existing, claimedIds)
                         if (matchedId > 0L) claimedIds.add(matchedId)
                         val matchedPlant = existing.firstOrNull { it.id == matchedId }
+                        val comparison = matchedPlant?.let {
+                            imageHandler.comparePhotoQuality(it.photoUri, cropped)
+                        }
                         DetectedPlantDraft(
                             index = idx + 1,
                             included = true,
@@ -242,6 +278,9 @@ class AddPlantViewModel @Inject constructor(
                             boundingBox = analysis.boundingBox,
                             positionLabel = analysis.positionLabel,
                             targetPlantId = matchedId,
+                            updatePhoto = comparison?.shouldReplace ?: true,
+                            existingPhotoUri = matchedPlant?.photoUri,
+                            photoQualityReason = comparison?.reason.orEmpty(),
                             rawAnalysis = analysis
                         )
                     }
@@ -310,7 +349,7 @@ class AddPlantViewModel @Inject constructor(
                         val updated = repository.applyAnalysis(
                             plant = existing,
                             analysis = draft.rawAnalysis,
-                            photoUri = draft.croppedPhotoUri
+                            photoUri = if (draft.updatePhoto) draft.croppedPhotoUri else null
                         ).copy(
                             name = draft.name.ifBlank { existing.name },
                             species = draft.species.ifBlank { existing.species },

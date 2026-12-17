@@ -26,7 +26,10 @@ data class AdditionalDetectedPlant(
     val analysis: PlantAnalysis,
     val croppedPhotoUri: String?,
     val matchedPlantId: Long = 0L,
-    val matchedPlantName: String? = null
+    val matchedPlantName: String? = null,
+    val updatePhoto: Boolean = true,
+    val existingPhotoUri: String? = null,
+    val photoQualityReason: String = ""
 )
 
 data class PlantDetailUiState(
@@ -130,6 +133,14 @@ class PlantDetailViewModel @Inject constructor(
         )
     }
 
+    fun toggleAdditionalPlantUpdatePhoto(index: Int) {
+        _state.value = _state.value.copy(
+            additionalDetectedPlants = _state.value.additionalDetectedPlants.map { item ->
+                if (item.index == index) item.copy(updatePhoto = !item.updatePhoto) else item
+            }
+        )
+    }
+
     fun dismissAdditionalPlants() {
         _state.value = _state.value.copy(additionalDetectedPlants = emptyList())
     }
@@ -150,7 +161,7 @@ class PlantDetailViewModel @Inject constructor(
                         repository.applyAnalysis(
                             plant = existing,
                             analysis = item.analysis,
-                            photoUri = item.croppedPhotoUri
+                            photoUri = if (item.updatePhoto) item.croppedPhotoUri else null
                         )
                     )
                 } else {
@@ -231,14 +242,20 @@ class PlantDetailViewModel @Inject constructor(
                     val cropped = imageHandler.cropAndSave(sourceUri, analysis.boundingBox) ?: photoUri
                     val matchedId = resolveMatchedPlantId(analysis, existing, claimedIds)
                     if (matchedId > 0L) claimedIds.add(matchedId)
-                    val matchedName = existing.firstOrNull { it.id == matchedId }?.name
+                    val matchedPlant = existing.firstOrNull { it.id == matchedId }
+                    val comparison = matchedPlant?.let {
+                        imageHandler.comparePhotoQuality(it.photoUri, cropped)
+                    }
                     AdditionalDetectedPlant(
                         index = idx + 1,
                         included = true,
                         analysis = analysis,
                         croppedPhotoUri = cropped,
                         matchedPlantId = matchedId,
-                        matchedPlantName = matchedName
+                        matchedPlantName = matchedPlant?.name,
+                        updatePhoto = comparison?.shouldReplace ?: true,
+                        existingPhotoUri = matchedPlant?.photoUri,
+                        photoQualityReason = comparison?.reason.orEmpty()
                     )
                 }
 

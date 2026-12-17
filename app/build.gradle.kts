@@ -14,8 +14,8 @@ android {
         applicationId = "com.roemerplant.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.15.0"
+        versionCode = 16
+        versionName = "2.16.0"
     }
 
     signingConfigs {

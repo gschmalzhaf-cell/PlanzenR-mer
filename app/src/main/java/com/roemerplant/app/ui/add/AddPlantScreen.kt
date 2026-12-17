@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -254,6 +255,7 @@ fun AddPlantScreen(
                     existingPlants = state.existingPlants,
                     isSaving = state.isSaving,
                     onToggleIncluded = viewModel::toggleDraftIncluded,
+                    onToggleUpdatePhoto = viewModel::toggleDraftUpdatePhoto,
                     onUpdateDraft = viewModel::updateDraft,
                     onSelectTarget = viewModel::setDraftTargetPlant,
                     onClearDrafts = viewModel::clearDrafts,
@@ -479,6 +481,7 @@ private fun MultiPlantReviewSection(
     existingPlants: List<Plant>,
     isSaving: Boolean,
     onToggleIncluded: (Int) -> Unit,
+    onToggleUpdatePhoto: (Int) -> Unit,
     onUpdateDraft: (Int, (DetectedPlantDraft) -> DetectedPlantDraft) -> Unit,
     onSelectTarget: (Int, Long) -> Unit,
     onClearDrafts: () -> Unit,
@@ -524,6 +527,7 @@ private fun MultiPlantReviewSection(
                 draft = draft,
                 existingPlants = existingPlants,
                 onToggleIncluded = { onToggleIncluded(draft.index) },
+                onToggleUpdatePhoto = { onToggleUpdatePhoto(draft.index) },
                 onNameChange = { v -> onUpdateDraft(draft.index) { it.copy(name = v) } },
                 onSpeciesChange = { v -> onUpdateDraft(draft.index) { it.copy(species = v) } },
                 onStatusSelect = { v -> onUpdateDraft(draft.index) { it.copy(healthStatus = v) } },
@@ -561,6 +565,7 @@ private fun DetectedPlantDraftCard(
     draft: DetectedPlantDraft,
     existingPlants: List<Plant>,
     onToggleIncluded: () -> Unit,
+    onToggleUpdatePhoto: () -> Unit,
     onNameChange: (String) -> Unit,
     onSpeciesChange: (String) -> Unit,
     onStatusSelect: (String) -> Unit,
@@ -754,6 +759,16 @@ private fun DetectedPlantDraftCard(
                     }
                 }
 
+                if (draft.targetPlantId > 0L) {
+                    PhotoUpdateComparisonRow(
+                        existingPhotoUri = draft.existingPhotoUri,
+                        newPhotoUri = draft.croppedPhotoUri,
+                        updatePhoto = draft.updatePhoto,
+                        reason = draft.photoQualityReason,
+                        onToggleUpdatePhoto = onToggleUpdatePhoto
+                    )
+                }
+
                 EditableField("Name", draft.name, onValueChange = onNameChange)
                 EditableField("Art", draft.species, onValueChange = onSpeciesChange)
                 HealthStatusSelector(
@@ -767,6 +782,129 @@ private fun DetectedPlantDraftCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoUpdateComparisonRow(
+    existingPhotoUri: String?,
+    newPhotoUri: String?,
+    updatePhoto: Boolean,
+    reason: String,
+    onToggleUpdatePhoto: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (existingPhotoUri != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PhotoComparisonThumb(
+                        photoUri = existingPhotoUri,
+                        label = "Alt",
+                        selected = !updatePhoto
+                    )
+                    PhotoComparisonThumb(
+                        photoUri = newPhotoUri,
+                        label = "Neu",
+                        selected = updatePhoto
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        if (updatePhoto) "Neues Foto übernehmen" else "Bisheriges Foto behalten",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (reason.isNotBlank()) {
+                        Text(
+                            reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = updatePhoto,
+                    onCheckedChange = { onToggleUpdatePhoto() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoComparisonThumb(
+    photoUri: String?,
+    label: String,
+    selected: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier.size(52.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (photoUri != null) {
+                AsyncImage(
+                    model = photoUri,
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Eco,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            Surface(
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topEnd = 6.dp),
+                modifier = Modifier.align(Alignment.BottomStart)
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
             }
         }
     }

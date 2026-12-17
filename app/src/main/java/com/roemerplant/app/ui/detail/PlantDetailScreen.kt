@@ -48,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -153,9 +154,12 @@ fun PlantDetailScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        "Auf dem Foto wurden weitere Pflanzen erkannt. Möchtest du sie ebenfalls mit ihrem zugeschnittenen Foto übernehmen?",
+                        "Auf dem Foto wurden weitere Pflanzen erkannt. Möchtest du sie ebenfalls übernehmen?",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -170,61 +174,130 @@ fun PlantDetailScreen(
                                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                             )
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    if (item.croppedPhotoUri != null) {
-                                        AsyncImage(
-                                            model = item.croppedPhotoUri,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    ) {
+                                        if (item.croppedPhotoUri != null) {
+                                            AsyncImage(
+                                                model = item.croppedPhotoUri,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Filled.Eco,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            item.matchedPlantName
+                                                ?: item.analysis.commonName.ifBlank { item.analysis.species.ifBlank { "Pflanze #${item.index}" } },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    } else {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            modifier = Modifier.fillMaxSize()
+                                        Text(
+                                            if (item.matchedPlantId > 0L) "Aktualisieren · ${item.analysis.health.status}"
+                                            else "Neu anlegen · ${item.analysis.health.status}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Checkbox(
+                                        checked = item.included,
+                                        onCheckedChange = { viewModel.toggleAdditionalPlant(item.index) }
+                                    )
+                                }
+
+                                if (item.included && item.matchedPlantId > 0L) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Filled.Eco,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                            if (item.existingPhotoUri != null) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    PhotoCompareThumb(
+                                                        photoUri = item.existingPhotoUri,
+                                                        label = "Alt",
+                                                        selected = !item.updatePhoto
+                                                    )
+                                                    PhotoCompareThumb(
+                                                        photoUri = item.croppedPhotoUri,
+                                                        label = "Neu",
+                                                        selected = item.updatePhoto
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                    Text(
+                                                        if (item.updatePhoto) "Neues Foto übernehmen" else "Bisheriges Foto behalten",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    if (item.photoQualityReason.isNotBlank()) {
+                                                        Text(
+                                                            item.photoQualityReason,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                Switch(
+                                                    checked = item.updatePhoto,
+                                                    onCheckedChange = {
+                                                        viewModel.toggleAdditionalPlantUpdatePhoto(item.index)
+                                                    }
                                                 )
                                             }
                                         }
                                     }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        item.matchedPlantName
-                                            ?: item.analysis.commonName.ifBlank { item.analysis.species.ifBlank { "Pflanze #${item.index}" } },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        if (item.matchedPlantId > 0L) "Aktualisieren · ${item.analysis.health.status}"
-                                        else "Neu anlegen · ${item.analysis.health.status}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Checkbox(
-                                    checked = item.included,
-                                    onCheckedChange = { viewModel.toggleAdditionalPlant(item.index) }
-                                )
                             }
                         }
                     }
@@ -1040,3 +1113,61 @@ private fun EditSections(
         }
     }
 }
+
+@Composable
+private fun PhotoCompareThumb(
+    photoUri: String?,
+    label: String,
+    selected: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier.size(44.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (photoUri != null) {
+                AsyncImage(
+                    model = photoUri,
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Eco,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            Surface(
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topEnd = 5.dp),
+                modifier = Modifier.align(Alignment.BottomStart)
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+        }
+    }
+}
+
